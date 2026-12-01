@@ -34,6 +34,8 @@ enum class WorldPlatform(val apiName: String, val label: String) {
     Ios("ios", "iOS")
 }
 
+enum class WorldCategory { Heat, Featured, Active, Popular }
+
 data class World(val id: String, val name: String, val author: String, val occupants: Int,
     val capacity: Int = 32, val image: String = "", val description: String = "", val palette: Int = 0,
     val imageFallbacks: List<String> = emptyList(), val platforms: List<WorldPlatform> = emptyList()) {

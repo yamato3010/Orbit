@@ -49,7 +49,9 @@ class OrbitViewModel(application: Application) : AndroidViewModel(application) {
     var themeMode by mutableIntStateOf(prefs.getInt("theme", 0)); private set
     var dynamicColor by mutableStateOf(prefs.getBoolean("dynamic", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)); private set
     var worldLoading by mutableStateOf(false); private set
-    var worldQuery by mutableStateOf(""); private set
+    private var worldQuery = ""
+    private var worldCategory by mutableStateOf(WorldCategory.Heat)
+    private var categoryWorlds by mutableStateOf<List<World>>(emptyList())
     private var accountId = "demo"
     private var refreshJob: Job? = null
     private var worldJob: Job? = null
@@ -377,6 +379,10 @@ class OrbitViewModel(application: Application) : AndroidViewModel(application) {
         generation++
         refreshJob?.cancel()
         worldJob?.cancel()
+        worldLoading = false
+        worldQuery = ""
+        worldCategory = WorldCategory.Heat
+        categoryWorlds = emptyList()
         notificationJob?.cancel()
         actionJob?.cancel()
         ownProfileJob?.cancel()
@@ -422,21 +428,43 @@ class OrbitViewModel(application: Application) : AndroidViewModel(application) {
                 val fresh = friendJournal.fold(snapshot, ::applyFriendUpdate)
                 recordChanges(fresh); friends = fresh; lastSync = System.currentTimeMillis(); profileRefresh++
                 invalidateChangedInstances(before, fresh, if (forceInstances) watchedInstances.keys.toSet() else emptySet())
-                if (worlds.isEmpty()) searchWorlds(worldQuery)
+                if (worlds.isEmpty()) {
+                    if (worldCategory == WorldCategory.Heat) {
+                        if (!worldLoading) searchWorlds(worldQuery)
+                    } else {
+                        val initialWorlds = api.worlds()
+                        if (epoch == generation && worlds.isEmpty()) {
+                            worlds = initialWorlds
+                            initialWorlds.forEach { worldCache[it.id] = it }
+                        }
+                    }
+                }
             } catch (e: Exception) { if (e is CancellationException) throw e; error = friendlyError(e) }
             finally { if (epoch == generation) busy = false }
         }
     }
-    fun searchWorlds(query: String) {
-        worldQuery = query
+    fun worldsFor(category: WorldCategory): List<World> = when {
+        category == WorldCategory.Heat -> worlds
+        category == worldCategory -> categoryWorlds
+        else -> emptyList()
+    }
+
+    fun searchWorlds(query: String, category: WorldCategory = WorldCategory.Heat) {
         if (demo) return
+        if (worldLoading && query == worldQuery && category == worldCategory) return
         worldJob?.cancel()
+        if (category != worldCategory) categoryWorlds = emptyList()
+        worldQuery = query
+        worldCategory = category
         val epoch = generation
         worldJob = viewModelScope.launch {
             worldLoading = true
             try {
-                val result = api.worlds(query)
-                if (epoch == generation) { worlds = result; result.forEach { worldCache[it.id] = it } }
+                val result = api.worlds(query, category)
+                if (epoch == generation) {
+                    if (category == WorldCategory.Heat) worlds = result else categoryWorlds = result
+                    result.forEach { worldCache[it.id] = it }
+                }
             } catch (e: Exception) { if (e is CancellationException) throw e; error = friendlyError(e) }
             finally { if (epoch == generation) worldLoading = false }
         }
@@ -489,7 +517,7 @@ class OrbitViewModel(application: Application) : AndroidViewModel(application) {
                 clearAccountCaches()
                 loadBookmarks()
                 ownProfile = demoProfile; notifications = demoNotifications(); notificationError = null; socialMessage = null; presets = localData.loadPresets(accountId); restartPipeline()
-                busy = false; worldLoading = false; authBusy = false; lastSync = null; worldQuery = ""
+                busy = false; authBusy = false; lastSync = null
             }
         }
     }

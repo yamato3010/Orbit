@@ -157,11 +157,19 @@ class VrchatRepository internal constructor(context: Context, clientOverride: ok
         }
         return result.distinctBy { it.id }
     }
-    suspend fun worlds(query: String = ""): List<World> {
+    suspend fun worlds(query: String = "", category: WorldCategory = WorldCategory.Heat): List<World> {
         val normalized = query.trim()
-        val search = if (normalized.isBlank()) "sort=heat&order=descending" else "search=${URLEncoder.encode(normalized, "UTF-8")}&sort=relevance"
-        val array = JSONArray(resource("worlds?n=24&$search", CachePolicy.SEARCH))
-        return (0 until array.length()).map { array.getJSONObject(it).toWorld() }
+        val endpoint = if (category == WorldCategory.Active) "worlds/active" else "worlds"
+        val filters = when (category) {
+            WorldCategory.Heat -> if (normalized.isBlank()) "&sort=heat&order=descending" else "&sort=relevance"
+            WorldCategory.Featured -> "&featured=true"
+            WorldCategory.Active -> ""
+            WorldCategory.Popular -> "&sort=popularity&order=descending"
+        }
+        val search = if (normalized.isBlank()) "" else "&search=${URLEncoder.encode(normalized, "UTF-8")}"
+        val array = JSONArray(resource("$endpoint?n=24$filters$search", CachePolicy.SEARCH))
+        val results = (0 until array.length()).map { array.getJSONObject(it).toWorld() }
+        return if (category == WorldCategory.Active) results.sortedByDescending { it.occupants } else results
     }
     suspend fun world(id: String, force: Boolean = false) = JSONObject(resource(worldPath(id), CachePolicy.WORLD, force)).toWorld()
     suspend fun friendProfile(id: String): FriendProfile {

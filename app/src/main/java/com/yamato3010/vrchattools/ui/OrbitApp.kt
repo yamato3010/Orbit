@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,8 +39,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.yamato3010.vrchattools.data.*
@@ -54,16 +59,36 @@ private enum class Destination(val label: String, val icon: ImageVector) {
 
 @Composable
 fun OrbitApp(model: OrbitViewModel, appState: OrbitAppState) {
+    val appUpdates = rememberAppUpdateState()
+    LaunchedEffect(appUpdates) { appUpdates.check(automatic = true) }
     if (model.needsProvisioning) {
         ProvisioningScreen(onLogin = model::openLogin, onDemo = model::finishProvisioning)
     } else {
-        OrbitMainScreen(model, appState)
+        OrbitMainScreen(model, appState, appUpdates)
     }
     if (model.loginOpen) LoginSheet(model)
+    if (appUpdates.showPrompt && !model.needsProvisioning && !model.loginOpen) {
+        AlertDialog(
+            onDismissRequest = { appUpdates.showPrompt = false },
+            title = { Text("Orbitの更新があります") },
+            text = { Text("バージョン ${appUpdates.update?.versionName} にアップデートしますか？") },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = {
+                        appState.settings = true
+                        appState.notifications = false
+                        appUpdates.showPrompt = false
+                    }) { Text("更新画面を開く") }
+                    TextButton(onClick = appUpdates::skipVersion) { Text("このバージョンをスキップ") }
+                    TextButton(onClick = { appUpdates.showPrompt = false }) { Text("あとで") }
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun OrbitMainScreen(model: OrbitViewModel, appState: OrbitAppState) {
+private fun OrbitMainScreen(model: OrbitViewModel, appState: OrbitAppState, appUpdates: AppUpdateState) {
     var notifications by appState::notifications
     var statusEditor by appState::statusEditor
     var page by appState::page
@@ -164,7 +189,7 @@ private fun OrbitMainScreen(model: OrbitViewModel, appState: OrbitAppState) {
                     2 -> WorldsScreen(model, onWorld = { selectedWorld = it }, bottomInset = bottomInset, onSaveWorld = { worldToFile = it })
                     3 -> ActivityScreen(model, onFriend = { friendId = it }, bottomInset = bottomInset)
                     5 -> NotificationsScreen(model, bottomInset)
-                    else -> SettingsScreen(model, appState.settingsScroll, bottomInset)
+                    else -> SettingsScreen(model, appState.settingsScroll, bottomInset, appUpdates)
                 }
             }
         }
@@ -420,6 +445,7 @@ private enum class WorldsTab(val label: String) {
 private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottomInset: Dp, onSaveWorld: (World) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(WorldsTab.Discover) }
+    var category by rememberSaveable { mutableStateOf(WorldCategory.Heat) }
     var selectedFolderId by rememberSaveable(model.ownProfile.id) { mutableStateOf<String?>(null) }
     var creatingFolder by remember(model.ownProfile.id) { mutableStateOf(false) }
     val folders = model.worldFolders
@@ -428,25 +454,47 @@ private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottom
     val useRemoteSearch = tab.usesRemoteSearch(model.demo)
 
     fun searchRemote() {
-        if (tab.usesRemoteSearch(model.demo)) model.searchWorlds(query)
+        if (tab.usesRemoteSearch(model.demo)) model.searchWorlds(query, category)
     }
 
     LaunchedEffect(query, model.demo) {
         delay(550)
         searchRemote()
     }
-    val source = if (tab == WorldsTab.Saved) model.bookmarkedWorlds(activeFolder?.id) else model.worlds
+    val source = when {
+        tab == WorldsTab.Saved -> model.bookmarkedWorlds(activeFolder?.id)
+        useRemoteSearch -> model.worldsFor(category)
+        else -> model.worlds
+    }
     val loading = useRemoteSearch && model.worldLoading
     val worlds = if (useRemoteSearch) source else source.filter {
         it.name.contains(query, ignoreCase = true) || it.author.contains(query, ignoreCase = true)
     }
     LazyColumn(contentPadding = PaddingValues(24.dp, 12.dp, 24.dp, 24.dp + bottomInset), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item { PageHeading("ワールド") }
-        item { SearchBox(query, { query = it }, "ワールドを探す", ::searchRemote) }
         item {
-            FilterChips(WorldsTab.entries.map { it.label }, tab.ordinal) { index ->
-                tab = WorldsTab.entries[index]
-                searchRemote()
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+            ) {
+                WorldsTab.entries.forEach { option ->
+                    ToggleButton(
+                        checked = tab == option,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                tab = option
+                                searchRemote()
+                            }
+                        },
+                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                        shapes = when (option) {
+                            WorldsTab.Discover -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            WorldsTab.Saved -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        }
+                    ) {
+                        Text(option.label, textAlign = TextAlign.Center)
+                    }
+                }
             }
         }
         if (tab == WorldsTab.Saved) item {
@@ -465,6 +513,21 @@ private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottom
                 }
             }
         }
+        item { SearchBox(query, { query = it }, "ワールドを探す", ::searchRemote) }
+        if (useRemoteSearch) item {
+            val labels = WorldCategory.entries.map {
+                when (it) {
+                    WorldCategory.Heat -> "熱度順"
+                    WorldCategory.Featured -> "注目"
+                    WorldCategory.Active -> "いま賑わっている"
+                    WorldCategory.Popular -> "人気順"
+                }
+            }
+            FilterChips(labels, category.ordinal) { index ->
+                category = WorldCategory.entries[index]
+                searchRemote()
+            }
+        }
         item { Text(if (tab == WorldsTab.Saved) "端末に保存したワールド" else if (model.demo) "探索のヒント · 架空のサンプルワールド" else "VRChatのワールド", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(worlds.chunked(2)) { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -474,7 +537,7 @@ private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottom
         }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
         if (worlds.isEmpty() && !loading) item { EmptyState("ワールドが見つかりません", when {
-            query.isNotBlank() || tab == WorldsTab.Discover -> "キーワードを変えて探してみましょう。"
+            query.isNotBlank() || tab == WorldsTab.Discover -> "キーワードや絞り込みを変えて探してみましょう。"
             activeFolder != null -> "保存ボタンからこのフォルダを選ぶと、ここに表示されます。"
             else -> "気になるワールドの保存ボタンを押してみましょう。"
         }, Icons.Outlined.Public) }
@@ -527,7 +590,7 @@ private fun ActivityScreen(model: OrbitViewModel, onFriend: (String) -> Unit, bo
 }
 
 @Composable
-private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.foundation.ScrollState, bottomInset: Dp) {
+private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.foundation.ScrollState, bottomInset: Dp, appUpdates: AppUpdateState) {
     var confirmLogout by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp, 12.dp, 24.dp, 24.dp + bottomInset), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         PageHeading("あなたのOrbit")
@@ -585,7 +648,7 @@ private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.
             Text("お気に入りはOrbit専用です。VRChat側のお気に入りとは同期されません。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        AppUpdateSettings()
+        AppUpdateSettings(appUpdates)
         Text("VRChatとは独立した非公式アプリです。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (confirmLogout) AlertDialog(onDismissRequest = { confirmLogout = false }, title = { Text("ログアウトしますか？") }, text = { Text("認証情報を端末から削除し、デモモードに戻ります。保存したお気に入りとログはこの端末に残ります。") }, confirmButton = { TextButton(onClick = { confirmLogout = false; model.logout() }) { Text("ログアウト") } }, dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("キャンセル") } })
