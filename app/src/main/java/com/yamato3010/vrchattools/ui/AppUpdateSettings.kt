@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 internal fun AppUpdateSettings(state: AppUpdateState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val toggleAutomaticChecks = withToggleHaptics(state.preferences.automaticChecks,
+        state.preferences::updateAutomaticChecks)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("アプリの更新", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -38,7 +40,7 @@ internal fun AppUpdateSettings(state: AppUpdateState) {
         Row(
             Modifier.fillMaxWidth()
                 .toggleable(value = state.preferences.automaticChecks, role = Role.Switch,
-                    onValueChange = state.preferences::updateAutomaticChecks)
+                    onValueChange = toggleAutomaticChecks)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)

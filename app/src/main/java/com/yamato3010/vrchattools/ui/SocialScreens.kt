@@ -32,6 +32,7 @@ private data class SocialTarget(val action: InviteAction, val userId: String, va
 @Composable
 fun NotificationsScreen(model: OrbitViewModel, bottomInset: Dp = 0.dp) {
     var unread by rememberSaveable { mutableStateOf(false) }
+    val selectUnread = withSelectionHaptics(unread) { unread = it }
     var target by remember { mutableStateOf<SocialTarget?>(null) }
     var accept by remember { mutableStateOf<SocialNotification?>(null) }
     val context = LocalContext.current
@@ -53,8 +54,8 @@ fun NotificationsScreen(model: OrbitViewModel, bottomInset: Dp = 0.dp) {
             }
         }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !unread, onClick = { unread = false }, label = { Text("すべて") })
-            FilterChip(selected = unread, onClick = { unread = true }, label = { Text("未読 ${model.unreadCount}") })
+            FilterChip(selected = !unread, onClick = { selectUnread(false) }, label = { Text("すべて") })
+            FilterChip(selected = unread, onClick = { selectUnread(true) }, label = { Text("未読 ${model.unreadCount}") })
         } }
         if (model.demo) item { Text("デモの通知です。操作はVRChatに送信されません。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         if (model.notificationLoading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -108,6 +109,7 @@ fun InviteDialog(model: OrbitViewModel, action: InviteAction, userId: String, na
     var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Int?>(null) }
+    val selectMessage = withSelectionHaptics(selected) { selected = it }
     val location = remember { model.ownProfile.location }
     val canInvite = action != InviteAction.Invite || InstanceLocation.parse(location) != null
     LaunchedEffect(action, userId) {
@@ -126,7 +128,7 @@ fun InviteDialog(model: OrbitViewModel, action: InviteAction, userId: String, na
             if (failure) Text("定型文を取得できませんでした。画面を開き直してお試しください。", color = MaterialTheme.colorScheme.error)
             Text("VRChatに保存済みの定型文", style = MaterialTheme.typography.labelMedium)
             if (!loading && !failure && messages.isEmpty()) Text("利用できる定型文がありません。VRChat側で設定してください。")
-            messages.forEach { message -> FilterChip(selected = selected == message.slot, onClick = { selected = message.slot }, label = { Text("${message.slot + 1}：${message.message.ifBlank { "（空の定型文）" }}") }) }
+            messages.forEach { message -> FilterChip(selected = selected == message.slot, onClick = { selectMessage(message.slot) }, label = { Text("${message.slot + 1}：${message.message.ifBlank { "（空の定型文）" }}") }) }
             Text("上記の内容で送信します。", style = MaterialTheme.typography.bodySmall)
         }
     }, confirmButton = { TextButton(onClick = { model.sendSocial(action, userId, notificationId, selected, location); onDismiss() }, enabled = !model.socialBusy && !loading && !failure && canInvite && selected != null) { Text("送信する") } },
@@ -136,6 +138,7 @@ fun InviteDialog(model: OrbitViewModel, action: InviteAction, userId: String, na
 @Composable
 fun StatusSheet(model: OrbitViewModel, onDismiss: () -> Unit) {
     var status by rememberSaveable { mutableStateOf(model.ownProfile.status) }
+    val selectStatus = withSelectionHaptics(status) { status = it }
     var description by rememberSaveable { mutableStateOf(model.ownProfile.description) }
     var name by rememberSaveable { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = { if (!model.socialBusy) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -145,7 +148,7 @@ fun StatusSheet(model: OrbitViewModel, onDismiss: () -> Unit) {
             Text("${model.ownProfile.name} · 現在：${model.ownProfile.status.label}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterHorizontally))
             if (model.demo) Text("デモ操作です。実際のアカウントには反映されません。", style = MaterialTheme.typography.bodySmall)
             SocialStatus.entries.chunked(2).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { value -> FilterChip(selected = status == value, onClick = { status = value }, label = { Text(value.label) }) }
+                row.forEach { value -> FilterChip(selected = status == value, onClick = { selectStatus(value) }, label = { Text(value.label) }) }
             } }
             OutlinedTextField(description, { if (validStatusDescription(it)) description = it }, label = { Text("ステータス説明") }, supportingText = { Text("${description.length} / $STATUS_DESCRIPTION_LIMIT") }, modifier = Modifier.fillMaxWidth())
             Button(onClick = { model.applyStatus(status, description) }, enabled = !model.socialBusy && validStatusDescription(description), modifier = Modifier.fillMaxWidth()) { Text(if (model.socialBusy) "反映中…" else "VRChatに反映する${if (model.demo) "（デモ）" else ""}") }

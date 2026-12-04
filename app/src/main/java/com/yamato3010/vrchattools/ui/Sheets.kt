@@ -142,6 +142,7 @@ fun LoginSheet(model: OrbitViewModel) {
     var visible by remember { mutableStateOf(false) }
     val methods = model.twoFactorMethods
     var method by remember(methods) { mutableStateOf(methods.firstOrNull() ?: "totp") }
+    val selectMethod = withSelectionHaptics(method) { method = it }
     val twoFactor = methods.isNotEmpty()
     val canSubmit = !model.authBusy && if (twoFactor) code.length >= 6 else username.isNotBlank() && password.isNotEmpty()
     val submit: () -> Unit = {
@@ -163,7 +164,7 @@ fun LoginSheet(model: OrbitViewModel) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { submit() }))
             } else {
                 if (methods.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    methods.forEach { option -> FilterChip(selected = method == option, onClick = { method = option }, enabled = !model.authBusy, label = { Text(when (option) { "emailOtp" -> "メール"; "otp" -> "リカバリー"; else -> "認証アプリ" }) }) }
+                    methods.forEach { option -> FilterChip(selected = method == option, onClick = { selectMethod(option) }, enabled = !model.authBusy, label = { Text(when (option) { "emailOtp" -> "メール"; "otp" -> "リカバリー"; else -> "認証アプリ" }) }) }
                 }
                 OutlinedTextField(code, { code = it.filterNot(Char::isWhitespace).take(32) }, Modifier.fillMaxWidth(), enabled = !model.authBusy, label = { Text("認証コード") }, singleLine = true, shape = RoundedCornerShape(18.dp), keyboardOptions = KeyboardOptions(keyboardType = if (method == "otp") KeyboardType.Text else KeyboardType.Number, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { submit() }))
             }

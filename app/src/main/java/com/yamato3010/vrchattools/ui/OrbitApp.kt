@@ -101,6 +101,11 @@ private fun OrbitMainScreen(model: OrbitViewModel, appState: OrbitAppState, appU
     LaunchedEffect(model.error) { model.error?.let { snackbar.showSnackbar(it); model.dismissError() } }
     LaunchedEffect(model.socialMessage) { model.socialMessage?.let { snackbar.showSnackbar(it); model.dismissSocialMessage() } }
     val screen = if (notifications) 5 else if (settings) 4 else page
+    val selectPage = withSelectionHaptics(screen) { index: Int ->
+        page = index
+        settings = false
+        notifications = false
+    }
     val backScreen = if (notifications || settings) page else 0
     val screenTransition = remember { SeekableTransitionState(screen) }
     val navigation = rememberTransition(screenTransition, label = "navigation")
@@ -160,7 +165,7 @@ private fun OrbitMainScreen(model: OrbitViewModel, appState: OrbitAppState, appU
                 ) {
                     NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                         Destination.entries.forEachIndexed { index, destination ->
-                            NavigationBarItem(selected = page == index && !settings && !notifications, onClick = { page = index; settings = false; notifications = false },
+                            NavigationBarItem(selected = page == index && !settings && !notifications, onClick = { selectPage(index) },
                                 icon = { Icon(destination.icon, null) },
                                 label = { Text(destination.label) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -360,6 +365,7 @@ private fun FilterChips(
     icon: (Int) -> ImageVector? = { null },
     onSelect: (Int) -> Unit
 ) {
+    val select = withSelectionHaptics(selected, onSelect)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(labels.size) { index ->
             val isSelected = selected == index
@@ -371,7 +377,7 @@ private fun FilterChips(
             )
             FilterChip(
                 selected = isSelected,
-                onClick = { onSelect(index) },
+                onClick = { select(index) },
                 label = { Text(labels[index]) },
                 shape = RoundedCornerShape(corner),
                 colors = FilterChipDefaults.filterChipColors(
@@ -398,6 +404,7 @@ private fun FriendsScreen(model: OrbitViewModel, onFriend: (Friend) -> Unit, onI
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var instanceView by rememberSaveable { mutableStateOf(false) }
+    val selectView = withSelectionHaptics(instanceView) { instanceView = it }
     val filtered = filterFriends(model.socialFriends, query, filter, model.savedFriends)
     val overview = groupFriendsByInstance(filtered)
     RefreshableLazyColumn(
@@ -409,8 +416,8 @@ private fun FriendsScreen(model: OrbitViewModel, onFriend: (Friend) -> Unit, onI
         item { PageHeading("フレンド") { RefreshAction(model) } }
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(selected = !instanceView, onClick = { instanceView = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("個人表示") }
-                SegmentedButton(selected = instanceView, onClick = { instanceView = true }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("インスタンス別") }
+                SegmentedButton(selected = !instanceView, onClick = { selectView(false) }, shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("個人表示") }
+                SegmentedButton(selected = instanceView, onClick = { selectView(true) }, shape = SegmentedButtonDefaults.itemShape(1, 2)) { Text("インスタンス別") }
             }
         }
         item { Spacer(Modifier.height(8.dp)); SearchBox(query, { query = it }, "名前・ワールドで検索") }
@@ -457,6 +464,11 @@ private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottom
         if (tab.usesRemoteSearch(model.demo)) model.searchWorlds(query, category)
     }
 
+    val selectTab = withSelectionHaptics(tab) { selected: WorldsTab ->
+        tab = selected
+        searchRemote()
+    }
+
     LaunchedEffect(query, model.demo) {
         delay(550)
         searchRemote()
@@ -482,8 +494,7 @@ private fun WorldsScreen(model: OrbitViewModel, onWorld: (World) -> Unit, bottom
                         checked = tab == option,
                         onCheckedChange = { checked ->
                             if (checked) {
-                                tab = option
-                                searchRemote()
+                                selectTab(option)
                             }
                         },
                         modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
@@ -592,6 +603,9 @@ private fun ActivityScreen(model: OrbitViewModel, onFriend: (String) -> Unit, bo
 @Composable
 private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.foundation.ScrollState, bottomInset: Dp, appUpdates: AppUpdateState) {
     var confirmLogout by remember { mutableStateOf(false) }
+    val selectTheme = withSelectionHaptics(model.themeMode, model::setTheme)
+    val toggleDynamic = withToggleHaptics(model.dynamicColor, model::setDynamic)
+    val toggleRealtime = withToggleHaptics(model.realtimeEnabled, model::setRealtime)
     Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(24.dp, 12.dp, 24.dp, 24.dp + bottomInset), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         PageHeading("あなたのOrbit")
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -610,7 +624,7 @@ private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.
                     Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Palette, null); Text("テーマ", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleSmall) }
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf("システム", "ライト", "ダーク").forEachIndexed { index, title ->
-                            SegmentedButton(selected = model.themeMode == index, onClick = { model.setTheme(index) }, shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(title, style = MaterialTheme.typography.labelMedium) }
+                            SegmentedButton(selected = model.themeMode == index, onClick = { selectTheme(index) }, shape = SegmentedButtonDefaults.itemShape(index, 3)) { Text(title, style = MaterialTheme.typography.labelMedium) }
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -618,7 +632,7 @@ private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.
                             Text("壁紙の色を使う", style = MaterialTheme.typography.titleSmall)
                             Text(if (android.os.Build.VERSION.SDK_INT >= 31) "Material You · 壁紙に合わせた配色" else "Material YouはAndroid 12以降で利用できます", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(checked = model.dynamicColor, onCheckedChange = model::setDynamic,
+                        Switch(checked = model.dynamicColor, onCheckedChange = toggleDynamic,
                             enabled = android.os.Build.VERSION.SDK_INT >= 31, modifier = Modifier.testTag("dynamic_color_switch"))
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -639,7 +653,7 @@ private fun SettingsScreen(model: OrbitViewModel, scrollState: androidx.compose.
             Text("リアルタイム更新", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(model.realtimeState.label); Text("アプリを表示している間に自動更新します。", style = MaterialTheme.typography.bodySmall) }
-                Switch(checked = model.realtimeEnabled, onCheckedChange = model::setRealtime)
+                Switch(checked = model.realtimeEnabled, onCheckedChange = toggleRealtime)
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
